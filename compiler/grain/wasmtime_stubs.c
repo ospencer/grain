@@ -93,6 +93,11 @@ static int run(const char *path, char **argv, size_t argc, char **env,
   wasmtime_config_wasm_function_references_set(config, true);
   wasmtime_config_wasm_exceptions_set(config, true);
   wasmtime_config_wasm_tail_call_set(config, true);
+  // a cache that fails to load only costs compile time
+  wasmtime_error_t *cache_error = wasmtime_config_cache_config_load(config, NULL);
+  if (cache_error != NULL) {
+    wasmtime_error_delete(cache_error);
+  }
   wasm_engine_t *engine = wasm_engine_new_with_config(config);
 
   int exit_code = 1;
