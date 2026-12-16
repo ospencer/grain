@@ -260,19 +260,16 @@ let translate_node_cli_flag =
   | "-v" => "--version"
   | flag => flag;
 
-let () = {
-  let argv = Array.to_list(Sys.argv);
-  let (grain_args, program_args) =
-    switch (List.find_index((==)("--"), argv)) {
-    | Some(i) => (
-        List.filteri((j, _) => j < i, argv),
-        List.filteri((j, _) => j > i, argv),
-      )
-    | None => (argv, [])
-    };
-  let grain_args =
-    expand_variadic_options(List.map(translate_node_cli_flag, grain_args));
+let split_program_args = argv =>
+  switch (List.find_index((==)("--"), argv)) {
+  | Some(i) => (
+      List.filteri((j, _) => j < i, argv),
+      List.filteri((j, _) => j > i, argv),
+    )
+  | None => (argv, [])
+  };
 
+let use_bundled_stdlib_unless_given = grain_args => {
   let stdlib_given =
     Sys.getenv_opt("GRAIN_STDLIB") != None
     || List.exists(
@@ -283,34 +280,53 @@ let () = {
   if (!stdlib_given) {
     Option.iter(Unix.putenv("GRAIN_STDLIB"), stdlib_dir());
   };
+};
 
+let grain_cmd = (~program_args, grain_args) => {
   let subcommands = subcommands(~program_args);
   let is_group_argument = argument =>
     argument == "-h"
     || argument == "--version"
     || String.starts_with(~prefix="--help", argument)
     || List.exists(cmd => Cmd.name(cmd) == argument, subcommands);
-  let cmd =
+  let runs_a_subcommand =
     switch (grain_args) {
-    | [_]
-    | [_, ..._] when is_group_argument(List.nth(grain_args, 1)) =>
-      Cmd.group(
-        Cmd.info(
-          "grain",
-          ~version,
-          ~doc="Compile and run Grain programs",
-          ~man=[
-            `S(Manpage.s_description),
-            `P(
-              "$(b,grain) $(i,FILE) compiles $(i,FILE) and runs it with Node.js. Arguments after $(b,--) are passed to the program.",
-            ),
-          ],
-        ),
-        subcommands,
-      )
-    | _ => compile_and_run_cmd(~program_args)
+    | [_] => true
+    | [_, first, ..._] => is_group_argument(first)
+    | [] => false
     };
-  switch (Cmd.eval_value(~argv=Array.of_list(grain_args), cmd)) {
+  if (runs_a_subcommand) {
+    Cmd.group(
+      Cmd.info(
+        "grain",
+        ~version,
+        ~doc="Compile and run Grain programs",
+        ~man=[
+          `S(Manpage.s_description),
+          `P(
+            "$(b,grain) $(i,FILE) compiles $(i,FILE) and runs it with Node.js. Arguments after $(b,--) are passed to the program.",
+          ),
+        ],
+      ),
+      subcommands,
+    );
+  } else {
+    compile_and_run_cmd(~program_args);
+  };
+};
+
+let () = {
+  let (grain_args, program_args) =
+    split_program_args(Array.to_list(Sys.argv));
+  let grain_args =
+    expand_variadic_options(List.map(translate_node_cli_flag, grain_args));
+  use_bundled_stdlib_unless_given(grain_args);
+  switch (
+    Cmd.eval_value(
+      ~argv=Array.of_list(grain_args),
+      grain_cmd(~program_args, grain_args),
+    )
+  ) {
   | Error(_) => exit(1)
   | _ => ()
   };
