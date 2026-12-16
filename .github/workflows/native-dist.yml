@@ -63,9 +63,9 @@ jobs:
         run: |
           bash native/stdlib-tests.sh pkg/grain
 
-      - name: Smoke test on Alpine
+      - name: Smoke test on Alpine without Node
         run: |
-          docker run --rm -v "$PWD:/src:ro" node:22-alpine \
+          docker run --rm -v "$PWD:/src:ro" alpine:3.22 \
             sh -c 'apk add --no-cache bash >/dev/null && bash /src/native/smoke-test.sh /src/pkg/grain'
 
       - name: Archive binary
@@ -88,10 +88,13 @@ jobs:
         include:
           - target: mac-arm64
             runner: macos-15
+            wasmtime: aarch64-macos
           - target: mac-x64
             runner: macos-15-intel
+            wasmtime: x86_64-macos
           - target: win-x64
             runner: windows-2025
+            wasmtime: x86_64-mingw
             ext: .exe
 
     steps:
@@ -137,6 +140,11 @@ jobs:
         with:
           path: compiler/_export
           key: ${{ steps.esy-cache.outputs.cache-primary-key }}
+
+      - name: Fetch wasmtime
+        shell: bash
+        run: |
+          bash native/fetch-wasmtime.sh ${{ matrix.wasmtime }}
 
       - name: Build grain binary
         shell: bash

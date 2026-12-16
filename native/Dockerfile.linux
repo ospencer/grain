@@ -1,7 +1,7 @@
 # musl 1.2.6 (Alpine 3.24) rejects the OCaml runtime's SIGSTKSZ-sized signal stack on CPUs with AMX, killing grain at startup
 FROM docker.io/ocaml/opam:alpine-3.22-ocaml-5.2
 
-RUN sudo apk add --no-cache cmake make zstd-static python3
+RUN sudo apk add --no-cache cmake make zstd-static python3 bash curl xz
 
 RUN opam repository set-url default https://opam.ocaml.org \
  && opam update -y \

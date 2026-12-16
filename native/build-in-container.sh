@@ -5,8 +5,10 @@ set -eu
 mkdir -p /tmp/build
 tar -C /src \
   --exclude=compiler/_esy --exclude=compiler/_build --exclude=compiler/target \
-  --exclude=compiler/node_modules --exclude=stdlib/target \
-  -cf - compiler stdlib | tar -C /tmp/build -xf -
+  --exclude=compiler/node_modules --exclude=compiler/grain/wasmtime --exclude=stdlib/target \
+  -cf - compiler stdlib native | tar -C /tmp/build -xf -
+
+bash /tmp/build/native/fetch-wasmtime.sh "$(uname -m)-musl"
 
 cd /tmp/build/compiler
 GRAIN_STDLIB=/tmp/build/stdlib opam exec -- dune build --root . grain/main.exe

@@ -1,8 +1,11 @@
 (executable
- (name link_flags)
+ (name native_flags)
  (libraries dune.configurator))
 
 (rule
- (targets link_flags.sexp)
+ (targets link_flags.sexp wasmtime_c_flags.sexp wasmtime_library_flags.sexp)
+ (deps
+  (env_var GRAIN_WASMTIME)
+  (source_tree ../wasmtime))
  (action
-  (run ./link_flags.exe)))
+  (run ./native_flags.exe)))

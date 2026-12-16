@@ -106,23 +106,24 @@ let split_on_first = (~separator, string) =>
   | None => (string, None)
   };
 
-let run_wasm = (~preopens, ~env_vars, ~program_args, wasm_file) => {
-  let preopens =
-    List.map(
-      preopen => {
-        let (guest, host) = split_on_first(~separator='=', preopen);
-        (guest, Option.value(~default=guest, host));
-      },
-      preopens,
-    );
-  let env_vars =
-    List.map(
-      env_var => {
-        let (name, value) = split_on_first(~separator='=', env_var);
-        (name, Option.value(~default="", value));
-      },
-      env_vars,
-    );
+external wasmtime_available: unit => bool = "grain_wasmtime_available";
+external wasmtime_run:
+  (string, array(string), array(string), array(string)) => int =
+  "grain_wasmtime_run";
+
+let run_with_wasmtime = (~preopens, ~env_vars, ~program_args, wasm_file) =>
+  wasmtime_run(
+    wasm_file,
+    Array.of_list([wasm_file, ...program_args]),
+    Array.of_list(
+      List.map(((name, value)) => name ++ "=" ++ value, env_vars),
+    ),
+    Array.of_list(
+      List.concat_map(((guest, host)) => [host, guest], preopens),
+    ),
+  );
+
+let run_with_node = (~preopens, ~env_vars, ~program_args, wasm_file) => {
   let environment =
     Array.append(
       Unix.environment(),
@@ -152,16 +153,37 @@ let run_wasm = (~preopens, ~env_vars, ~program_args, wasm_file) => {
   ) {
   | pid =>
     switch (snd(Unix.waitpid([], pid))) {
-    | WEXITED(code) => exit(code)
+    | WEXITED(code) => code
     | WSIGNALED(_)
-    | WSTOPPED(_) => exit(1)
+    | WSTOPPED(_) => 1
     }
   | exception (Unix.Unix_error(Unix.ENOENT, _, _)) =>
     prerr_endline(
       "Running WebAssembly needs Node.js 22.13 or later on your PATH; `grain compile` works without it.",
     );
-    exit(1);
+    1;
   };
+};
+
+let run_wasm = (~preopens, ~env_vars, ~program_args, wasm_file) => {
+  let preopens =
+    List.map(
+      preopen => {
+        let (guest, host) = split_on_first(~separator='=', preopen);
+        (guest, Option.value(~default=guest, host));
+      },
+      preopens,
+    );
+  let env_vars =
+    List.map(
+      env_var => {
+        let (name, value) = split_on_first(~separator='=', env_var);
+        (name, Option.value(~default="", value));
+      },
+      env_vars,
+    );
+  let run = wasmtime_available() ? run_with_wasmtime : run_with_node;
+  exit(run(~preopens, ~env_vars, ~program_args, wasm_file));
 };
 
 let preopens = {
@@ -304,7 +326,7 @@ let grain_cmd = (~program_args, grain_args) => {
         ~man=[
           `S(Manpage.s_description),
           `P(
-            "$(b,grain) $(i,FILE) compiles $(i,FILE) and runs it with Node.js. Arguments after $(b,--) are passed to the program.",
+            "$(b,grain) $(i,FILE) compiles $(i,FILE) and runs it. Arguments after $(b,--) are passed to the program.",
           ),
         ],
       ),

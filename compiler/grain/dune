@@ -1,3 +1,5 @@
+(data_only_dirs wasmtime)
+
 (rule
  (targets embedded.ml)
  (deps
@@ -15,12 +17,19 @@
 (executable
  (name main)
  (modules main embedded)
+ (foreign_stubs
+  (language c)
+  (names wasmtime_stubs)
+  (flags
+   (:standard
+    (:include ./config/wasmtime_c_flags.sexp))))
  (flags
   (:standard
    (:include ../grainc/config/flags.sexp)))
  (link_flags
   (:standard
-   (:include ./config/link_flags.sexp)))
+   (:include ./config/link_flags.sexp)
+   (:include ./config/wasmtime_library_flags.sexp)))
  (libraries
   cmdliner
   unix
