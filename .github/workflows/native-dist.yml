@@ -45,7 +45,7 @@ jobs:
 
       - name: Build static grain binary
         run: |
-          GRAIN_IMAGE_PREBUILT=1 sh native/build-linux.sh
+          CONTAINER_ENGINE=docker GRAIN_IMAGE_PREBUILT=1 sh native/build-linux.sh
           mkdir -p pkg
           cp dist/grain-linux-* pkg/grain
           file pkg/grain
