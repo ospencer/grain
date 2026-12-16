@@ -59,6 +59,10 @@ jobs:
         run: |
           bash native/smoke-test.sh pkg/grain
 
+      - name: Stdlib tests
+        run: |
+          bash native/stdlib-tests.sh pkg/grain
+
       - name: Smoke test on Alpine
         run: |
           docker run --rm -v "$PWD:/src:ro" node:22-alpine \
@@ -172,6 +176,11 @@ jobs:
         shell: bash
         run: |
           bash native/smoke-test.sh "pkg/grain${{ matrix.ext }}"
+
+      - name: Stdlib tests
+        shell: bash
+        run: |
+          bash native/stdlib-tests.sh "pkg/grain${{ matrix.ext }}"
 
       - name: Archive binary
         if: runner.os == 'macOS'
