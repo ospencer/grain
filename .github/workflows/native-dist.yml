@@ -1,0 +1,211 @@
+name: Native distribution
+
+on:
+  push:
+    branches:
+      - oscar/native-dist
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ESY__PREFIX: ${{ github.workspace }}/.esy/
+
+jobs:
+  linux:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build toolchain image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: native
+          file: native/Dockerfile.linux
+          tags: grain-linux-static
+          load: true
+          cache-from: type=gha,scope=${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+
+      - name: Build static grain binary
+        run: |
+          GRAIN_IMAGE_PREBUILT=1 sh native/build-linux.sh
+          mkdir -p pkg
+          cp dist/grain-linux-* pkg/grain
+          file pkg/grain
+
+      - name: Setup node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ">=22.13 <23"
+
+      - name: Smoke test
+        run: |
+          bash native/smoke-test.sh pkg/grain
+
+      - name: Smoke test on Alpine
+        run: |
+          docker run --rm -v "$PWD:/src:ro" node:22-alpine \
+            sh -c 'apk add --no-cache bash >/dev/null && bash /src/native/smoke-test.sh /src/pkg/grain'
+
+      - name: Archive binary
+        run: |
+          tar -czvf grain-${{ matrix.target }}.tar.gz -C pkg grain
+
+      - name: Upload binary
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: grain-${{ matrix.target }}
+          path: ./grain-${{ matrix.target }}.tar.gz
+
+  esy:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: mac-arm64
+            runner: macos-15
+          - target: mac-x64
+            runner: macos-15-intel
+          - target: win-x64
+            runner: windows-2025
+            ext: .exe
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ">=22.13 <23"
+          cache: "npm"
+
+      - name: Install npm dependencies
+        run: |
+          npm ci
+
+      - name: Esy dependency cache
+        id: esy-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: compiler/_export
+          key: native-${{ matrix.target }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
+
+      - name: Esy setup
+        run: |
+          npm run compiler prepare
+
+      - name: Import esy dependencies
+        if: steps.esy-cache.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: |
+          npm run compiler import-dependencies
+
+      - name: Build esy dependencies
+        if: steps.esy-cache.outputs.cache-hit != 'true'
+        run: |
+          npm run compiler build-dependencies
+          npm run compiler export-dependencies
+
+      - name: Build grain binary
+        shell: bash
+        run: |
+          cd compiler
+          npx esy b dune build grain/main.exe
+          target_dir="$(npx esy echo '#{self.target_dir}')"
+          mkdir -p ../pkg
+          cp "$target_dir/default/grain/main.exe" "../pkg/grain${{ matrix.ext }}"
+          chmod u+w "../pkg/grain${{ matrix.ext }}"
+
+      - name: Show linked libraries
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            otool -L pkg/grain
+          else
+            ldd pkg/grain.exe || true
+          fi
+
+      - name: Check linked libraries
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            if otool -L pkg/grain | tail -n +2 | grep -v -E '^\s*/(usr/lib|System/Library)/'; then
+              echo "grain links against libraries that are not part of macOS"
+              exit 1
+            fi
+          else
+            if ldd pkg/grain.exe | grep -v -i -E '/c/windows/'; then
+              echo "grain.exe links against DLLs that are not part of Windows"
+              exit 1
+            fi
+          fi
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          bash native/smoke-test.sh "pkg/grain${{ matrix.ext }}"
+
+      - name: Archive binary
+        if: runner.os == 'macOS'
+        run: |
+          tar -czvf grain-${{ matrix.target }}.tar.gz -C pkg grain
+
+      - name: Archive binary
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Compress-Archive -Path pkg/grain.exe -DestinationPath grain-${{ matrix.target }}.zip
+
+      - name: Upload binary
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: grain-${{ matrix.target }}
+          path: ./grain-${{ matrix.target }}.${{ runner.os == 'Windows' && 'zip' || 'tar.gz' }}
+
+  release:
+    name: Publish prototype release
+    needs: [linux, esy]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Fetch binaries
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: grain-*
+          merge-multiple: true
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete native-prototype --yes --cleanup-tag || true
+          gh release create native-prototype \
+            --target "${{ github.sha }}" \
+            --prerelease \
+            --title "Native Grain prototype" \
+            --notes "Statically linked native builds of grain from ${{ github.sha }}. Download the archive for your platform and run the grain binary inside it." \
+            grain-*.tar.gz grain-*.zip

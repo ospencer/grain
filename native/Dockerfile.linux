@@ -1,0 +1,16 @@
+FROM docker.io/ocaml/opam:alpine-ocaml-5.2
+
+RUN sudo apk add --no-cache cmake make zstd-static python3
+
+RUN opam update -y \
+ && opam pin add -yn libbinaryen https://registry.npmjs.org/@grain/libbinaryen/-/libbinaryen-134.0.0.tgz \
+ && opam pin add -yn binaryen https://registry.npmjs.org/@grain/binaryen.ml/-/binaryen.ml-0.44.0.tgz \
+ && opam pin add -yn fp.0.0.1 https://github.com/reasonml/reason-native.git#20b1997b6451d9715dfdbeec86a9d274c7430ed8 \
+ && opam pin add -yn fs.0.0.2 https://github.com/reasonml/reason-native.git#20b1997b6451d9715dfdbeec86a9d274c7430ed8 \
+ && opam pin add -yn utf8.0.1.0 https://github.com/reasonml/reason-native.git#20b1997b6451d9715dfdbeec86a9d274c7430ed8
+
+RUN opam install -y \
+    "binaryen>=0.44.0" "cmdliner>=2.1.1" "dune>=3.17.1" dune-build-info dune-configurator \
+    fp fs utf8 "menhir=20240715" "ocamlgraph>=2.0.0" "ppx_deriving>=5.2.1" \
+    "ppx_deriving_yojson>=3.7.0" "ppx_sexp_conv=v0.17.0" "reason>=3.11.0" "reason<=3.15.0" \
+    "sedlex>=3.0" "sexplib=v0.17.0" "uri>=4.2.0" "yojson=2.1.1"

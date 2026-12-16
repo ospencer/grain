@@ -1,0 +1,34 @@
+(rule
+ (targets embedded.ml)
+ (deps
+  grainrun.js
+  (env_var GRAIN_STDLIB)
+  (universe))
+ (action
+  (run
+   %{exe:embed/embed.exe}
+   %{version:grain}
+   %{env:GRAIN_STDLIB=}
+   grainrun.js
+   %{targets})))
+
+(executable
+ (name main)
+ (modules main embedded)
+ (flags
+  (:standard
+   (:include ../grainc/config/flags.sexp)))
+ (link_flags
+  (:standard
+   (:include ./config/link_flags.sexp)))
+ (libraries
+  cmdliner
+  unix
+  yojson
+  grain
+  grain_utils
+  compile_command
+  doc_command
+  format_command
+  lsp_command
+  dune-build-info))

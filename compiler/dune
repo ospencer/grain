@@ -5,6 +5,7 @@
   graindoc/graindoc.exe
   grainformat/grainformat.exe
   grainlsp/grainlsp.exe
+  grain/main.exe
   test/test.exe))
 
 (alias

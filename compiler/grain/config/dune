@@ -1,0 +1,8 @@
+(executable
+ (name link_flags)
+ (libraries dune.configurator))
+
+(rule
+ (targets link_flags.sexp)
+ (action
+  (run ./link_flags.exe)))

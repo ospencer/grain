@@ -1,3 +1,15 @@
+(library
+ (name format_command)
+ (modules format_command)
+ (libraries
+  cmdliner
+  grain
+  grain_utils
+  grain_parsing
+  grain_formatting
+  binaryen
+  dune-build-info))
+
 (executable
  (name grainformat)
  (public_name grainformat)
@@ -7,11 +19,4 @@
  (flags
   (:standard
    (:include ./config/flags.sexp)))
- (libraries
-  cmdliner
-  grain
-  grain_utils
-  grain_parsing
-  grain_formatting
-  binaryen
-  dune-build-info))
+ (libraries cmdliner format_command))

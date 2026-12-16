@@ -1,3 +1,13 @@
+(library
+ (name lsp_command)
+ (modules lsp_command)
+ (libraries
+  cmdliner
+  grain_utils
+  grain_language_server
+  grain_formatting
+  dune-build-info))
+
 (executable
  (name grainlsp)
  (public_name grainlsp)
@@ -7,9 +17,4 @@
  (flags
   (:standard
    (:include ./config/flags.sexp)))
- (libraries
-  cmdliner
-  grain_utils
-  grain_language_server
-  grain_formatting
-  dune-build-info))
+ (libraries cmdliner lsp_command))

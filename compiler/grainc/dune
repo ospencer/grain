@@ -1,3 +1,8 @@
+(library
+ (name compile_command)
+ (modules compile_command)
+ (libraries cmdliner grain grain_diagnostics binaryen dune-build-info))
+
 (executable
  (name grainc)
  (public_name grainc)
@@ -7,4 +12,4 @@
  (flags
   (:standard
    (:include ./config/flags.sexp)))
- (libraries grain grain_diagnostics binaryen dune-build-info))
+ (libraries cmdliner compile_command))

@@ -17,15 +17,9 @@
   grain_formatting
   graindoc.docblock))
 
-(executable
- (name graindoc)
- (public_name graindoc)
- (package graindoc)
- (modules graindoc)
- (modes exe js)
- (flags
-  (:standard
-   (:include ./config/flags.sexp)))
+(library
+ (name doc_command)
+ (modules doc_command)
  (libraries
   cmdliner
   grain
@@ -35,3 +29,14 @@
   graindoc.markdown_backend
   binaryen
   dune-build-info))
+
+(executable
+ (name graindoc)
+ (public_name graindoc)
+ (package graindoc)
+ (modules graindoc)
+ (modes exe js)
+ (flags
+  (:standard
+   (:include ./config/flags.sexp)))
+ (libraries cmdliner doc_command))
