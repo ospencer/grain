@@ -48,8 +48,7 @@ let cache_dir = () => {
 let unpack_once = (~name, files) => {
   let destination = Filename.concat(cache_dir(), name);
   if (!Sys.file_exists(destination)) {
-    let staging =
-      Printf.sprintf("%s.partial-%d", destination, Unix.getpid());
+    let staging = Printf.sprintf("%s.partial-%d", destination, Unix.getpid());
     List.iter(
       ((path, contents)) =>
         write_file(Filename.concat(staging, path), contents),
@@ -87,11 +86,16 @@ let stdlib_dir = () =>
 
 let runner_script = () => {
   let name = "run-" ++ Digest.to_hex(Digest.string(Embedded.runner));
-  Filename.concat(unpack_once(~name, [("run.js", Embedded.runner)]), "run.js");
+  Filename.concat(
+    unpack_once(~name, [("run.js", Embedded.runner)]),
+    "run.js",
+  );
 };
 
 let json_object = pairs =>
-  Yojson.Safe.to_string(`Assoc(List.map(((k, v)) => (k, `String(v)), pairs)));
+  Yojson.Safe.to_string(
+    `Assoc(List.map(((k, v)) => (k, `String(v)), pairs)),
+  );
 
 let split_on_first = (~separator, string) =>
   switch (String.index_opt(string, separator)) {
@@ -173,17 +177,22 @@ let env_vars = {
 let run_cmd = (~program_args) => {
   let wasm_file = {
     let doc = "WebAssembly file to run";
-    Arg.(required & pos(0, some(file), None) & info([], ~docv="FILE", ~doc));
+    Arg.(
+      required & pos(0, some(file), None) & info([], ~docv="FILE", ~doc)
+    );
   };
+  let ignored_arguments = Arg.(value & pos_right(0, string, []) & info([]));
   Cmd.v(
     Cmd.info("run", ~doc="Run a wasm file via Grain's WASI runner"),
     Term.(
-      Grain_utils.Config.with_cli_options((preopens, env_vars, wasm_file) =>
+      Grain_utils.Config.with_cli_options(
+        (preopens, env_vars, wasm_file, _ignored_arguments) =>
         run_wasm(~preopens, ~env_vars, ~program_args, wasm_file)
       )
       $ preopens
       $ env_vars
       $ wasm_file
+      $ ignored_arguments
     ),
   );
 };
@@ -221,6 +230,29 @@ let subcommands = (~program_args) => [
   Lsp_command.cmd(~name="lsp"),
 ];
 
+let is_option = String.starts_with(~prefix="-");
+
+let rec split_option_values =
+  fun
+  | [value, ...rest] when !is_option(value) => {
+      let (values, rest) = split_option_values(rest);
+      ([value, ...values], rest);
+    }
+  | rest => ([], rest);
+
+let rec expand_variadic_options =
+  fun
+  | [("--env" | "--dir") as option, ...rest] => {
+      switch (split_option_values(rest)) {
+      | ([], rest) => [option, ...expand_variadic_options(rest)]
+      | (values, rest) =>
+        List.concat_map(value => [option, value], values)
+        @ expand_variadic_options(rest)
+      };
+    }
+  | [arg, ...rest] => [arg, ...expand_variadic_options(rest)]
+  | [] => [];
+
 let translate_node_cli_flag =
   fun
   | "--release" => "--profile=release"
@@ -238,12 +270,14 @@ let () = {
       )
     | None => (argv, [])
     };
-  let grain_args = List.map(translate_node_cli_flag, grain_args);
+  let grain_args =
+    expand_variadic_options(List.map(translate_node_cli_flag, grain_args));
 
   let stdlib_given =
     Sys.getenv_opt("GRAIN_STDLIB") != None
     || List.exists(
-         arg => arg == "--stdlib" || String.starts_with(~prefix="--stdlib=", arg),
+         arg =>
+           arg == "--stdlib" || String.starts_with(~prefix="--stdlib=", arg),
          grain_args,
        );
   if (!stdlib_given) {
