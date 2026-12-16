@@ -106,7 +106,7 @@ jobs:
 
       - name: Esy dependency cache
         id: esy-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
         with:
           path: compiler/_export
           key: native-${{ matrix.target }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
@@ -126,6 +126,13 @@ jobs:
         run: |
           npm run compiler build-dependencies
           npm run compiler export-dependencies
+
+      - name: Save esy dependencies
+        if: steps.esy-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: compiler/_export
+          key: ${{ steps.esy-cache.outputs.cache-primary-key }}
 
       - name: Build grain binary
         shell: bash
