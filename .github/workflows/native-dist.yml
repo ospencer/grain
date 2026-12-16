@@ -153,6 +153,7 @@ jobs:
         run: |
           if [ "${{ runner.os }}" = "macOS" ]; then
             otool -L pkg/grain
+            otool -l pkg/grain | grep -A4 LC_BUILD_VERSION
           else
             ldd pkg/grain.exe || true
           fi
