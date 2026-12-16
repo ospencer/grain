@@ -3,11 +3,17 @@
 # Runs compiler/test/stdlib through the given binary, as compiler/test/suites/stdlib.re does.
 set -uo pipefail
 
+# Git Bash rewrites anything that looks like a POSIX path, so we pass native paths ourselves
+export MSYS2_ARG_CONV_EXCL="*"
+native_path() {
+  if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi
+}
+
 grain="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 tests="$(cd "$(dirname "$0")/../compiler/test" && pwd)"
 work="$(mktemp -d)"
-export XDG_CACHE_HOME="$work/cache"
-export LOCALAPPDATA="$work/cache"
+export XDG_CACHE_HOME="$(native_path "$work/cache")"
+export LOCALAPPDATA="$XDG_CACHE_HOME"
 
 cp -R "$tests/test-data" "$work/test-data"
 
@@ -19,8 +25,8 @@ for test in stdlib/*.test.gr stdlib/*/*.test.gr; do
     stdlib/wasi/process.test.gr) expected=5 ;;
     *) expected=0 ;;
   esac
-  "$grain" --release --target-dir="$work/target" -I test-libs \
-    --dir=/test/test-data="$work/test-data" "$test" > "$work/output" 2>&1
+  "$grain" --release --target-dir="$(native_path "$work/target")" -I test-libs \
+    --dir=/test/test-data="$(native_path "$work/test-data")" "$test" > "$work/output" 2>&1
   status=$?
   if [ "$status" -ne "$expected" ]; then
     echo "FAIL $test (exit $status, expected $expected)"

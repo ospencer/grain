@@ -2,11 +2,17 @@
 # Usage: smoke-test.sh path/to/grain
 set -euo pipefail
 
+# Git Bash rewrites anything that looks like a POSIX path, so we pass native paths ourselves
+export MSYS2_ARG_CONV_EXCL="*"
+native_path() {
+  if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi
+}
+
 grain="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 work="$(mktemp -d)"
 cd "$work"
-export XDG_CACHE_HOME="$work/cache"
-export LOCALAPPDATA="$work/cache"
+export XDG_CACHE_HOME="$(native_path "$work/cache")"
+export LOCALAPPDATA="$XDG_CACHE_HOME"
 
 fail() {
   echo "FAIL: $*" >&2
