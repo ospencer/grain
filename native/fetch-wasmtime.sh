@@ -19,7 +19,7 @@ esac
 curl -sSfL -o "$work/$archive" \
   "https://github.com/bytecodealliance/wasmtime/releases/download/$version/$archive"
 case "$archive" in
-  *.zip) unzip -q "$work/$archive" -d "$work" ;;
+  *.zip) "$(cygpath "$SYSTEMROOT")/System32/tar.exe" -xf "$work/$archive" -C "$work" ;;
   *) tar -xJf "$work/$archive" -C "$work" ;;
 esac
 
