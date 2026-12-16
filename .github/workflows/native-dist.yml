@@ -146,6 +146,14 @@ jobs:
         run: |
           bash native/fetch-wasmtime.sh ${{ matrix.wasmtime }}
 
+      # flexlink cannot parse the -exclude-symbols directives Rust leaves in .drectve
+      - name: Strip linker directives from wasmtime
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cd compiler
+          npx esy b x86_64-w64-mingw32-objcopy --remove-section .drectve grain/wasmtime/lib/libwasmtime.a
+
       - name: Build grain binary
         shell: bash
         run: |
