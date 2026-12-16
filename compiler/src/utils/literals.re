@@ -17,8 +17,19 @@ let conv_number_int = s => {
   };
 };
 
+// musl's strtod drops the sign of NaN, so we apply the sign ourselves
+let float_of_string_opt = s =>
+  if (String.starts_with(~prefix="-", s)) {
+    Option.map(
+      Float.neg,
+      Float.of_string_opt(String.sub(s, 1, String.length(s) - 1)),
+    );
+  } else {
+    Float.of_string_opt(s);
+  };
+
 let conv_number_float = s => {
-  Float.of_string_opt(s);
+  float_of_string_opt(s);
 };
 
 let conv_number_rational = (n, d) => {
@@ -201,11 +212,11 @@ let get_neg_uint64_hex = n => {
 };
 
 let conv_float32 = s => {
-  Float.of_string_opt(s);
+  float_of_string_opt(s);
 };
 
 let conv_float64 = s => {
-  Float.of_string_opt(s);
+  float_of_string_opt(s);
 };
 
 let conv_wasmi32 = s => {
@@ -217,11 +228,11 @@ let conv_wasmi64 = s => {
 };
 
 let conv_wasmf32 = s => {
-  Float.of_string_opt(s);
+  float_of_string_opt(s);
 };
 
 let conv_wasmf64 = s => {
-  Float.of_string_opt(s);
+  float_of_string_opt(s);
 };
 
 let digit_value = c => {
