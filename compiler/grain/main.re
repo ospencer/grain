@@ -295,7 +295,17 @@ let () = {
     | [_]
     | [_, ..._] when is_group_argument(List.nth(grain_args, 1)) =>
       Cmd.group(
-        Cmd.info("grain", ~version, ~doc="Compile and run Grain programs"),
+        Cmd.info(
+          "grain",
+          ~version,
+          ~doc="Compile and run Grain programs",
+          ~man=[
+            `S(Manpage.s_description),
+            `P(
+              "$(b,grain) $(i,FILE) compiles $(i,FILE) and runs it with Node.js. Arguments after $(b,--) are passed to the program.",
+            ),
+          ],
+        ),
         subcommands,
       )
     | _ => compile_and_run_cmd(~program_args)
