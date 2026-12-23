@@ -8,97 +8,143 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
 env:
   ESY__PREFIX: ${{ github.workspace }}/.esy/
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
-  breakdown:
+  toolchain:
     runs-on: windows-2025
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: pwsh
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ">=22.13 <23"
           cache: "npm"
-      - name: Machine info
-        run: |
-          Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled | Format-List
-          Get-Volume | Format-Table
-          echo $env:GITHUB_WORKSPACE
-          Get-Command tar, zstd, 7z | Format-Table Source
       - name: npm packages without scripts
         run: npm ci --ignore-scripts
       - name: esy postinstall
-        working-directory: node_modules/esy
-        run: node ./postinstall.js
+        run: cd node_modules/esy && time node ./postinstall.js
+      - name: Toolchain contents
+        run: |
+          cd node_modules/esy
+          echo "files: $(find . -type f | wc -l)  symlinks: $(find . -type l | wc -l)"
+          du -sm . node_modules node_modules/@prometheansacrifice/esy-bash/.cygwin/* | sort -rn | head -20
+          find . -type l | head -5 | while read -r link; do ls -l "$link"; fsutil reparsepoint query "$(cygpath -w "$link")" | head -3 || true; done
+          ls -la
+      - name: Archive and restore toolchain
+        run: |
+          time tar --force-local -cf "$RUNNER_TEMP/toolchain.tzst" --use-compress-program "zstd -T0" node_modules/esy
+          ls -l "$RUNNER_TEMP/toolchain.tzst"
+          mv node_modules/esy "$RUNNER_TEMP/original"
+          time tar --force-local -xf "$RUNNER_TEMP/toolchain.tzst" --use-compress-program "zstd -d"
+          echo "files: $(find node_modules/esy -type f | wc -l)  symlinks: $(find node_modules/esy -type l | wc -l)"
+      - name: Restored toolchain works
+        run: |
+          node_modules/.bin/esy --version
+          node_modules/esy/node_modules/@prometheansacrifice/esy-bash/re/_build/default/bin/EsyBash.exe bash -lc 'which gcc x86_64-w64-mingw32-gcc make; x86_64-w64-mingw32-gcc --version | head -1; ls -l /usr/bin/awk'
+
+  sources:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ">=22.13 <23"
+          cache: "npm"
+      - name: npm packages without scripts
+        run: npm ci --ignore-scripts
+      - name: esy postinstall
+        run: cd node_modules/esy && time node ./postinstall.js
       - name: esy install
+        run: time npm run compiler prepare
+      - name: Archive and restore sources
+        run: |
+          du -sm .esy/source/1/i
+          time tar --force-local -cf "$RUNNER_TEMP/sources.tzst" --use-compress-program "zstd -T0" .esy/source/1/i
+          ls -l "$RUNNER_TEMP/sources.tzst"
+          mkdir "$RUNNER_TEMP/gnu" "$RUNNER_TEMP/seven"
+          time tar --force-local -xf "$RUNNER_TEMP/sources.tzst" -C "$RUNNER_TEMP/gnu" --use-compress-program "zstd -d"
+          7z a -bso0 -bsp0 -mx1 "$RUNNER_TEMP/sources.7z" .esy/source/1/i
+          time 7z x -bso0 -bsp0 "$RUNNER_TEMP/sources.7z" "-o$RUNNER_TEMP/seven"
+
+  disk:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ">=22.13 <23"
+          cache: "npm"
+      - name: npm packages without scripts
+        run: npm ci --ignore-scripts
+      - name: esy postinstall
+        run: cd node_modules/esy && time node ./postinstall.js
+      - name: Create and mount disk
+        run: |
+          mkdir -p .esy/source disk
+          disk="$(cygpath -w "$PWD/disk/sources.vhdx")"
+          mount_point="$(cygpath -w "$PWD/.esy/source")"
+          printf 'create vdisk file="%s" maximum=8192 type=expandable\nselect vdisk file="%s"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick label=sources\nassign mount="%s"\n' "$disk" "$disk" "$mount_point" > create.txt
+          printf 'select vdisk file="%s"\ndetach vdisk\n' "$disk" > detach.txt
+          printf 'select vdisk file="%s"\nattach vdisk\nselect partition 1\nassign mount="%s"\n' "$disk" "$mount_point" > attach.txt
+          diskpart /s create.txt
+      - name: esy install onto disk
+        run: time npm run compiler prepare
+      - name: Detach and compress
+        run: |
+          diskpart /s detach.txt
+          ls -l disk
+          time zstd -T0 -q --rm disk/sources.vhdx
+          ls -l disk
+      - name: Decompress and attach
+        run: |
+          time zstd -d -q disk/sources.vhdx.zst
+          time diskpart /s attach.txt
+          ls .esy/source/1/i | wc -l
+      - name: esy install finds the sources
+        run: time npm run compiler prepare
+
+  without-sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ">=22.13 <23"
+          cache: "npm"
+      - run: npm ci
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        id: esy-cache
+        with:
+          path: compiler/_export
+          key: bench-${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
+      - name: Build dependencies
+        if: steps.esy-cache.outputs.cache-hit != 'true'
+        run: |
+          npm run compiler build-dependencies
+          npm run compiler export-dependencies
+      - name: Reset to imported dependencies with empty sources
+        run: |
+          rm -rf .esy compiler/_esy
+          npm run compiler prepare
+          npm run compiler import-dependencies
+          for package in .esy/source/1/i/*/; do find "$package" -mindepth 1 -delete; done
+          find .esy/source/1/i -type f | wc -l
+      - name: esy install accepts empty sources
         run: npm run compiler prepare
-      - name: Tree sizes
-        run: |
-          foreach ($dir in 'node_modules/esy', 'node_modules/esy/node_modules', '.esy', '.esy/source/1/i') {
-            $files = Get-ChildItem $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum
-            '{0}: {1} files, {2:N0} MB' -f $dir, $files.Count, ($files.Sum / 1MB)
-          }
-          Get-ChildItem .esy, .esy/source, .esy/source/1, node_modules/esy, node_modules/esy/node_modules -Force | Format-Table FullName, LinkType
-          Get-ChildItem .esy/source/1/i -Directory | ForEach-Object {
-            [pscustomobject]@{ Name = $_.Name; Files = (Get-ChildItem $_ -Recurse -File -Force).Count }
-          } | Sort-Object Files -Descending | Select-Object -First 20 | Format-Table
-      - name: Archive variants
-        run: |
-          $temp = $env:RUNNER_TEMP
-          $gitTar = 'C:\Program Files\Git\usr\bin\tar.exe'
-          $source = '.esy/source/1/i'
-          function Time($label, $block) {
-            $elapsed = Measure-Command { & $block | Out-Default }
-            '{0}: {1:N1}s (exit {2})' -f $label, $elapsed.TotalSeconds, $LASTEXITCODE | Tee-Object -Append "$temp/results.txt"
-          }
-          $t = $temp -replace '\\', '/'
-          Time 'gnu tar create' { & $gitTar --force-local -cf "$t/sources.tzst" --use-compress-program 'zstd -T0' $source }
-          Time 'bsdtar create zip' { & "$env:SystemRoot\System32\tar.exe" -cf "$temp/sources.tar" $source }
-          Time '7z create store' { 7z a -bso0 -bsp0 -mx1 "$temp/sources.7z" $source }
-          Get-ChildItem $temp/sources.* | Format-Table Name, Length
-          foreach ($name in 'gnu', 'bsd', 'seven') { New-Item -ItemType Directory "$temp/$name" | Out-Null }
-          Time 'gnu tar zstd extract' { & $gitTar --force-local -xf "$t/sources.tzst" -C "$t/gnu" --use-compress-program 'zstd -d' }
-          Time 'bsdtar extract' { & "$env:SystemRoot\System32\tar.exe" -xf "$temp/sources.tar" -C "$temp/bsd" }
-          Time '7z extract' { 7z x -bso0 -bsp0 -mmt=on "$temp/sources.7z" "-o$temp/seven" }
-      - name: Virtual disk variant
-        run: |
-          $temp = $env:RUNNER_TEMP
-          $disk = "$temp\sources.vhdx"
-          function Time($label, $block) {
-            $elapsed = Measure-Command { & $block | Out-Default }
-            '{0}: {1:N1}s (exit {2})' -f $label, $elapsed.TotalSeconds, $LASTEXITCODE | Tee-Object -Append "$temp/results.txt"
-          }
-          @"
-          create vdisk file="$disk" maximum=8192 type=expandable
-          select vdisk file="$disk"
-          attach vdisk
-          create partition primary
-          format fs=ntfs quick label=sources
-          assign letter=V
-          "@ | diskpart
-          Time 'robocopy to disk' { robocopy .esy V:\esy /E /MT:16 /NFL /NDL /NJH /NJS /SL }
-          @"
-          select vdisk file="$disk"
-          detach vdisk
-          "@ | diskpart
-          Get-Item $disk | Format-Table Name, Length
-          Time 'disk compress' { zstd -T0 -q $disk -o "$disk.zst" }
-          Get-Item "$disk.zst" | Format-Table Name, Length
-          Remove-Item $disk
-          Time 'disk decompress' { zstd -d -q "$disk.zst" -o $disk }
-          Time 'disk attach' {
-            @"
-          select vdisk file="$disk"
-          attach vdisk
-          "@ | diskpart
-          }
-          Start-Sleep 2
-          Get-ChildItem V:\esy | Format-Table
-      - name: Results
-        if: always()
-        run: Get-Content $env:RUNNER_TEMP/results.txt
+      - name: Build compiler
+        run: npm run compiler build
+      - name: Build JS compiler
+        run: npm run compiler build:js
