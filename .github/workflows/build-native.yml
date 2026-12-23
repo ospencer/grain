@@ -100,11 +100,20 @@ jobs:
           npm run prepare
 
       - name: Esy setup
-        # Don't crash the run if esy cache import fails - mostly happens on Windows
-        continue-on-error: true
+        shell: bash
+        working-directory: compiler
         run: |
-          npm run compiler prepare
-          npm run compiler import-dependencies
+          npm run prepare
+          # esy ignores failed moves on Windows, so import until nothing is missing
+          for attempt in 1 2 3 4 5; do
+            if npx esy import-dependencies _export 2>&1 | tee import.log &&
+              ! grep -qE 'info Import |no prebuilt artifact' import.log; then
+              exit 0
+            fi
+          done
+          echo "::warning::Esy import incomplete, fetching sources to rebuild"
+          rm -rf ../.esy/source
+          npm run prepare
 
       - name: Build compiler
         run: |
