@@ -10,82 +10,82 @@ permissions:
 
 env:
   ESY__PREFIX: ${{ github.workspace }}/.esy/
+  # Git's tar copies symlinks by default, which fails when the target isn't extracted yet
+  MSYS: winsymlinks:sys
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  toolchain:
+  seed:
     runs-on: windows-2025
     timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        id: toolchain
+        with:
+          path: node_modules/esy
+          key: bench-windows-esy-toolchain-0.9.2
+          lookup-only: true
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        id: sources
+        with:
+          path: .esy/source/1/i
+          key: bench-windows-esy-sources-${{ hashFiles('compiler/esy.lock/index.json') }}
+          lookup-only: true
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.toolchain.outputs.cache-hit != 'true' || steps.sources.outputs.cache-hit != 'true'
+        with:
+          node-version: ">=22.13 <23"
+          cache: "npm"
+      - name: npm ci
+        if: steps.toolchain.outputs.cache-hit != 'true' || steps.sources.outputs.cache-hit != 'true'
+        run: npm ci
+
+  restore:
+    needs: [seed]
+    runs-on: windows-2025
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ">=22.13 <23"
           cache: "npm"
+      - name: Install npm 11
+        run: npm install -g npm@11.6.2
       - name: npm packages without scripts
-        run: npx --yes npm@11.6.2 ci --ignore-scripts
-      - name: esy postinstall
-        run: cd node_modules/esy && time node ./postinstall.js
-      - name: Toolchain contents
-        run: |
-          cd node_modules/esy
-          echo "files: $(find . -type f | wc -l)  symlinks: $(find . -type l | wc -l)"
-          du -sm . node_modules node_modules/@prometheansacrifice/esy-bash/.cygwin/* | sort -rn | head -20
-          find . -type l | head -5 | while read -r link; do ls -l "$link"; fsutil reparsepoint query "$(cygpath -w "$link")" | head -3 || true; done
-          ls -la
-      - name: Archive and restore toolchain
-        run: |
-          time tar --force-local -cf "$RUNNER_TEMP/toolchain.tzst" --use-compress-program "zstd -T0" node_modules/esy
-          ls -l "$RUNNER_TEMP/toolchain.tzst"
-          mv node_modules/esy "$RUNNER_TEMP/original"
-          time tar --force-local -xf "$RUNNER_TEMP/toolchain.tzst" --use-compress-program "zstd -d"
-          echo "files: $(find node_modules/esy -type f | wc -l)  symlinks: $(find node_modules/esy -type l | wc -l)"
+        run: npm ci --ignore-scripts
+      - name: Restore toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: node_modules/esy
+          key: bench-windows-esy-toolchain-0.9.2
+          fail-on-cache-miss: true
+      - name: Restore sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: .esy/source/1/i
+          key: bench-windows-esy-sources-${{ hashFiles('compiler/esy.lock/index.json') }}
+          fail-on-cache-miss: true
+      - name: esy install
+        run: npm run compiler prepare
       - name: Restored toolchain works
         run: |
-          node_modules/.bin/esy --version
-          node_modules/esy/node_modules/@prometheansacrifice/esy-bash/re/_build/default/bin/EsyBash.exe bash -lc 'which gcc x86_64-w64-mingw32-gcc make; x86_64-w64-mingw32-gcc --version | head -1; ls -l /usr/bin/awk'
-
-  sources:
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ">=22.13 <23"
-          cache: "npm"
-      - name: npm packages without scripts
-        run: npx --yes npm@11.6.2 ci --ignore-scripts
-      - name: esy postinstall
-        run: cd node_modules/esy && time node ./postinstall.js
-      - name: esy install
-        run: time npm run compiler prepare
-      - name: Archive and restore sources
-        run: |
-          du -sm .esy/source/1/i
-          time tar --force-local -cf "$RUNNER_TEMP/sources.tzst" --use-compress-program "zstd -T0" .esy/source/1/i
-          ls -l "$RUNNER_TEMP/sources.tzst"
-          mkdir "$RUNNER_TEMP/gnu" "$RUNNER_TEMP/seven"
-          time tar --force-local -xf "$RUNNER_TEMP/sources.tzst" -C "$RUNNER_TEMP/gnu" --use-compress-program "zstd -d"
-          7z a -bso0 -bsp0 -mx1 "$RUNNER_TEMP/sources.7z" .esy/source/1/i
-          time 7z x -bso0 -bsp0 "$RUNNER_TEMP/sources.7z" "-o$RUNNER_TEMP/seven"
+          esy_bash=node_modules/esy/node_modules/@prometheansacrifice/esy-bash
+          echo "symlinks: $(find $esy_bash/.cygwin -type l | wc -l)"
+          echo 'int main(void) { return 0; }' > hello.c
+          $esy_bash/re/_build/default/bin/EsyBash.exe bash -lc "cd '$(cygpath -m "$PWD")' && which awk make && awk 'BEGIN { print \"awk works\" }' && x86_64-w64-mingw32-gcc hello.c -o hello.exe"
+          ./hello.exe && echo "gcc works"
 
   disk:
+    needs: [seed]
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ">=22.13 <23"
-          cache: "npm"
-      - name: npm packages without scripts
-        run: npx --yes npm@11.6.2 ci --ignore-scripts
-      - name: esy postinstall
-        run: cd node_modules/esy && time node ./postinstall.js
       - name: Create and mount disk
         run: |
           mkdir -p .esy/source disk
@@ -93,20 +93,26 @@ jobs:
           mount_point="$(cygpath -w "$PWD/.esy/source")"
           printf 'create vdisk file="%s" maximum=8192 type=expandable\nselect vdisk file="%s"\nattach vdisk\ncreate partition primary\nformat fs=ntfs quick label=sources\nassign mount="%s"\n' "$disk" "$disk" "$mount_point" > create.txt
           printf 'select vdisk file="%s"\ndetach vdisk\n' "$disk" > detach.txt
-          printf 'select vdisk file="%s"\nattach vdisk\nselect partition 1\nassign mount="%s"\n' "$disk" "$mount_point" > attach.txt
-          diskpart /s create.txt
-      - name: esy install onto disk
-        run: time npm run compiler prepare
+          printf 'select vdisk file="%s"\nattach vdisk\n' "$disk" > attach.txt
+          printf 'select vdisk file="%s"\nselect partition 1\nassign mount="%s"\n' "$disk" "$mount_point" > assign.txt
+          MSYS_NO_PATHCONV=1 diskpart /s create.txt
+      - name: Restore sources onto disk
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: .esy/source/1/i
+          key: bench-windows-esy-sources-${{ hashFiles('compiler/esy.lock/index.json') }}
+          fail-on-cache-miss: true
       - name: Detach and compress
         run: |
-          diskpart /s detach.txt
+          MSYS_NO_PATHCONV=1 diskpart /s detach.txt
           ls -l disk
           time zstd -T0 -q --rm disk/sources.vhdx
           ls -l disk
-      - name: Decompress and attach
+      - name: Decompress
+        run: zstd -d -q disk/sources.vhdx.zst
+      - name: Attach
         run: |
-          time zstd -d -q disk/sources.vhdx.zst
-          time diskpart /s attach.txt
+          MSYS_NO_PATHCONV=1 diskpart /s attach.txt
+          sleep 2
+          ls .esy/source/1/i | wc -l || MSYS_NO_PATHCONV=1 diskpart /s assign.txt
           ls .esy/source/1/i | wc -l
-      - name: esy install finds the sources
-        run: time npm run compiler prepare
