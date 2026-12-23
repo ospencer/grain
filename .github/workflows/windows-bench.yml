@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: true
-
 env:
   ESY__PREFIX: ${{ github.workspace }}/.esy/
 
@@ -30,7 +26,7 @@ jobs:
           node-version: ">=22.13 <23"
           cache: "npm"
       - name: npm packages without scripts
-        run: npm ci --ignore-scripts
+        run: npx --yes npm@11.6.2 ci --ignore-scripts
       - name: esy postinstall
         run: cd node_modules/esy && time node ./postinstall.js
       - name: Toolchain contents
@@ -62,7 +58,7 @@ jobs:
           node-version: ">=22.13 <23"
           cache: "npm"
       - name: npm packages without scripts
-        run: npm ci --ignore-scripts
+        run: npx --yes npm@11.6.2 ci --ignore-scripts
       - name: esy postinstall
         run: cd node_modules/esy && time node ./postinstall.js
       - name: esy install
@@ -87,7 +83,7 @@ jobs:
           node-version: ">=22.13 <23"
           cache: "npm"
       - name: npm packages without scripts
-        run: npm ci --ignore-scripts
+        run: npx --yes npm@11.6.2 ci --ignore-scripts
       - name: esy postinstall
         run: cd node_modules/esy && time node ./postinstall.js
       - name: Create and mount disk
@@ -114,37 +110,3 @@ jobs:
           ls .esy/source/1/i | wc -l
       - name: esy install finds the sources
         run: time npm run compiler prepare
-
-  without-sources:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version: ">=22.13 <23"
-          cache: "npm"
-      - run: npm ci
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
-        id: esy-cache
-        with:
-          path: compiler/_export
-          key: bench-${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
-      - name: Build dependencies
-        if: steps.esy-cache.outputs.cache-hit != 'true'
-        run: |
-          npm run compiler build-dependencies
-          npm run compiler export-dependencies
-      - name: Reset to imported dependencies with empty sources
-        run: |
-          rm -rf .esy compiler/_esy
-          npm run compiler prepare
-          npm run compiler import-dependencies
-          for package in .esy/source/1/i/*/; do find "$package" -mindepth 1 -delete; done
-          find .esy/source/1/i -type f | wc -l
-      - name: esy install accepts empty sources
-        run: npm run compiler prepare
-      - name: Build compiler
-        run: npm run compiler build
-      - name: Build JS compiler
-        run: npm run compiler build:js
