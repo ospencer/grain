@@ -99,6 +99,11 @@ jobs:
           npm run compiler prepare
           npm run prepare
 
+      - name: Drop two prebuilt packages
+        shell: bash
+        run: |
+          rm -v compiler/_export/opam__s__astring-* compiler/_export/opam__s__sedlex-*
+
       - name: Esy setup
         shell: bash
         working-directory: compiler
