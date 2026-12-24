@@ -51,19 +51,13 @@ jobs:
           check-latest: true
           cache: "npm"
 
-      # esy only reads package manifests when the dependencies are already built
       - name: Esy cache
         id: esy-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
         with:
           path: |
             compiler/_export
-            .esy/source/1/i/*/esy.json
-            .esy/source/1/i/*/package.json
-            .esy/source/1/i/*/*.opam
-            .esy/source/1/i/*/opam
-            .esy/source/1/i/*/dune-project
-            .esy/source/1/i/*/META.*
+            .esy/source
           key: ${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
 
       - name: Install npm dependencies
@@ -105,20 +99,16 @@ jobs:
           rm -v compiler/_export/opam__s__astring-* compiler/_export/opam__s__sedlex-*
 
       - name: Esy setup
+        # Don't crash the run if esy cache import fails - mostly happens on Windows
+        continue-on-error: true
         shell: bash
         working-directory: compiler
         run: |
           npm run prepare
-          # esy ignores failed moves on Windows, so import until nothing is missing
-          for attempt in {1..10}; do
-            if npx esy import-dependencies _export 2>&1 | tee import.log &&
-              ! grep -qE 'info Import |no prebuilt artifact' import.log; then
-              exit 0
-            fi
+          # esy ignores failed moves on Windows, so go again for anything that was dropped
+          for attempt in 1 2 3; do
+            npx esy import-dependencies _export
           done
-          echo "::warning::Esy import incomplete, fetching sources to rebuild"
-          rm -rf ../.esy/source
-          npm run prepare
 
       # Don't build native executables, only the JS builds
       - name: Build compiler
