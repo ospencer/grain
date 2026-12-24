@@ -105,7 +105,7 @@ jobs:
         run: |
           npm run prepare
           # esy ignores failed moves on Windows, so import until nothing is missing
-          for attempt in 1 2 3 4 5; do
+          for attempt in {1..10}; do
             if npx esy import-dependencies _export 2>&1 | tee import.log &&
               ! grep -qE 'info Import |no prebuilt artifact' import.log; then
               exit 0
