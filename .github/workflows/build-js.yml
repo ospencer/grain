@@ -101,14 +101,9 @@ jobs:
       - name: Esy setup
         # Don't crash the run if esy cache import fails - mostly happens on Windows
         continue-on-error: true
-        shell: bash
-        working-directory: compiler
         run: |
-          npm run prepare
-          # esy ignores failed moves on Windows, so go again for anything that was dropped
-          for attempt in 1 2 3; do
-            npx esy import-dependencies _export
-          done
+          npm run compiler prepare
+          npm run compiler import-dependencies
 
       # Don't build native executables, only the JS builds
       - name: Build compiler
