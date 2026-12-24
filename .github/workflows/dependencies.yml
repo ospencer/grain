@@ -24,12 +24,7 @@ jobs:
         with:
           path: |
             compiler/_export
-            .esy/source/1/i/*/esy.json
-            .esy/source/1/i/*/package.json
-            .esy/source/1/i/*/*.opam
-            .esy/source/1/i/*/opam
-            .esy/source/1/i/*/dune-project
-            .esy/source/1/i/*/META.*
+            .esy/source
           key: ${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
           lookup-only: true
 
