@@ -51,23 +51,69 @@ jobs:
           check-latest: true
           cache: "npm"
 
-      - name: Install npm dependencies
-        run: |
-          npm ci
-
+      # esy only reads package manifests when the dependencies are already built
       - name: Esy cache
         id: esy-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
         with:
-          path: compiler/_export
+          path: |
+            compiler/_export
+            .esy/source/1/i/*/esy.json
+            .esy/source/1/i/*/package.json
+            .esy/source/1/i/*/*.opam
+            .esy/source/1/i/*/opam
+            .esy/source/1/i/*/dune-project
+            .esy/source/1/i/*/META.*
           key: ${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
 
-      - name: Esy setup
-        # Don't crash the run if esy cache import fails - mostly happens on Windows
-        continue-on-error: true
+      - name: Install npm dependencies
+        if: runner.os != 'Windows'
+        run: |
+          npm ci
+
+      # npm 10 runs workspace prepare scripts even with --ignore-scripts
+      - name: Install npm packages
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --script-shell=true
+
+      - name: Esy toolchain cache
+        id: esy-toolchain
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        env:
+          MSYS: winsymlinks:sys
+        with:
+          path: node_modules/esy
+          key: ${{ runner.os }}-esy-toolchain-${{ hashFiles('compiler/package.json') }}
+
+      - name: Install Esy toolchain
+        if: runner.os == 'Windows' && steps.esy-toolchain.outputs.cache-hit != 'true'
+        run: |
+          npm rebuild esy
+
+      - name: Run prepare scripts
+        if: runner.os == 'Windows'
         run: |
           npm run compiler prepare
-          npm run compiler import-dependencies
+          npm run prepare
+
+      - name: Esy setup
+        shell: bash
+        working-directory: compiler
+        run: |
+          npm run prepare
+          # esy ignores failed moves on Windows, so import until nothing is missing
+          for attempt in {1..10}; do
+            if npx esy import-dependencies _export 2>&1 | tee import.log &&
+              ! grep -qE 'info Import |no prebuilt artifact' import.log; then
+              exit 0
+            fi
+          done
+          echo "::warning::Esy import incomplete, fetching sources to rebuild"
+          rm -rf ../.esy/source
+          npm run prepare
 
       # Don't build native executables, only the JS builds
       - name: Build compiler

@@ -22,14 +22,30 @@ jobs:
         id: esy-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
         with:
-          path: compiler/_export
+          path: |
+            compiler/_export
+            .esy/source/1/i/*/esy.json
+            .esy/source/1/i/*/package.json
+            .esy/source/1/i/*/*.opam
+            .esy/source/1/i/*/opam
+            .esy/source/1/i/*/dune-project
+            .esy/source/1/i/*/META.*
           key: ${{ runner.os }}-esy-${{ hashFiles('compiler/esy.lock/index.json') }}
+          lookup-only: true
+
+      - name: Esy toolchain cache
+        id: esy-toolchain
+        if: runner.os == 'Windows'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.0.1
+        with:
+          path: node_modules/esy
+          key: ${{ runner.os }}-esy-toolchain-${{ hashFiles('compiler/package.json') }}
           lookup-only: true
 
       # We only need to setup node & npm dependencies if we don't have an esy cache because
       # we won't run esy in that case and we can defer setting it up until building grain
       - name: Setup node.js
-        if: steps.esy-cache.outputs.cache-hit != 'true'
+        if: steps.esy-cache.outputs.cache-hit != 'true' || (runner.os == 'Windows' && steps.esy-toolchain.outputs.cache-hit != 'true')
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ">=22.13 <23"
@@ -37,7 +53,7 @@ jobs:
           cache: "npm"
 
       - name: Install npm dependencies
-        if: steps.esy-cache.outputs.cache-hit != 'true'
+        if: steps.esy-cache.outputs.cache-hit != 'true' || (runner.os == 'Windows' && steps.esy-toolchain.outputs.cache-hit != 'true')
         run: |
           npm ci
 
